@@ -613,18 +613,78 @@ def render_quiz_page(db: LocalKnowledgeDB) -> None:
     else:
         questions = generate_weekly_quiz(db, week_str)
 
+    if "quiz_idx" not in st.session_state:
+        st.session_state["quiz_idx"] = 0
+    if "quiz_answers" not in st.session_state:
+        st.session_state["quiz_answers"] = {}
+
+    total_q = len(questions)
+    answered_count = len(st.session_state["quiz_answers"])
+    st.markdown(
+        f'<div class="ltl-meta" style="margin-bottom:6px;">Quiz Progress: {answered_count} / {total_q} answered</div>',
+        unsafe_allow_html=True,
+    )
+    st.progress(answered_count / total_q if total_q else 0.0)
+
+    view_mode = st.radio("Quiz Mode", ["All 10 Questions", "Step-by-Step"], horizontal=True)
+
     with st.form("weekly_quiz_form"):
         answers = {}
-        for q in questions:
-            st.markdown(f"**Q{q['question_no']} ({q['pillar']}):** {q['question']}")
-            answers[q["question_no"]] = st.radio(
+        if view_mode == "Step-by-Step" and questions:
+            cur_idx = min(st.session_state["quiz_idx"], total_q - 1)
+            q = questions[cur_idx]
+            st.markdown(
+                f"""
+                <div class="ltl-quiz-qcard">
+                    <span class="ltl-badge ltl-badge-{q['pillar'].lower()}">Question {q['question_no']} of {total_q} &bull; {html.escape(q['pillar'])}</span>
+                    <div class="ltl-card-title" style="font-size:1.05rem;margin-bottom:0;">{html.escape(q['question'])}</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            default_opt = st.session_state["quiz_answers"].get(q["question_no"])
+            opt_idx = q["options"].index(default_opt) if default_opt in q["options"] else 0
+            chosen = st.radio(
                 "Select one option:",
                 q["options"],
-                key=f"quiz_q_{q['question_no']}",
+                index=opt_idx,
+                key=f"quiz_step_q_{q['question_no']}",
                 label_visibility="collapsed",
             )
-            st.divider()
-        submitted = st.form_submit_button("Submit Quiz", type="primary")
+            st.session_state["quiz_answers"][q["question_no"]] = chosen
+            nav_prev, nav_next, nav_sub = st.columns([1, 1, 2])
+            prev_clicked = nav_prev.form_submit_button("← Previous Question")
+            next_clicked = nav_next.form_submit_button("Next Question →")
+            submitted = nav_sub.form_submit_button("Submit Quiz", type="primary")
+            if prev_clicked and cur_idx > 0:
+                st.session_state["quiz_idx"] = cur_idx - 1
+                st.rerun()
+            if next_clicked and cur_idx < total_q - 1:
+                st.session_state["quiz_idx"] = cur_idx + 1
+                st.rerun()
+            for item in questions:
+                answers[item["question_no"]] = st.session_state["quiz_answers"].get(
+                    item["question_no"], item["options"][0]
+                )
+        else:
+            for q in questions:
+                st.markdown(
+                    f"""
+                    <div class="ltl-quiz-qcard">
+                        <span class="ltl-badge ltl-badge-{q['pillar'].lower()}">Question {q['question_no']} of {total_q} &bull; {html.escape(q['pillar'])}</span>
+                        <div class="ltl-card-title" style="font-size:1.05rem;margin-bottom:0;">{html.escape(q['question'])}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                answers[q["question_no"]] = st.radio(
+                    "Select one option:",
+                    q["options"],
+                    key=f"quiz_q_{q['question_no']}",
+                    label_visibility="collapsed",
+                )
+                st.session_state["quiz_answers"][q["question_no"]] = answers[q["question_no"]]
+            submitted = st.form_submit_button("Submit Quiz", type="primary")
 
     if submitted:
         score = 0
@@ -649,10 +709,55 @@ def render_quiz_page(db: LocalKnowledgeDB) -> None:
                 }
             )
         db.save_quiz_results(result_rows)
-        st.success(f"Quiz Score: {score} / {len(questions)}")
+        st.markdown(
+            f"""
+            <div class="ltl-spotlight">
+                <span class="ltl-badge ltl-badge-gold">Quiz Result</span>
+                <div class="ltl-card-title" style="font-size:1.35rem;">Score: {score} / {len(questions)}</div>
+                <p class="ltl-card-text" style="margin-bottom:0;">Your answers have been saved to Quiz Results for revision tracking.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
         for r in result_rows:
-            if r["is_correct"] == "FALSE":
-                st.warning(f"Q{r['question_no']}: Correct = {r['correct_answer']} — {r['explanation']}")
+            if r["is_correct"] == "TRUE":
+                st.markdown(
+                    f'<div class="ltl-quiz-feedback-ok"><strong>Q{r["question_no"]} ✓ Correct:</strong> {html.escape(r["correct_answer"])}<br><span>{html.escape(r["explanation"])}</span></div>',
+                    unsafe_allow_html=True,
+                )
+            else:
+                st.markdown(
+                    f'<div class="ltl-quiz-feedback-bad"><strong>Q{r["question_no"]} ✕ Incorrect:</strong> Your answer: {html.escape(r["user_answer"])} &bull; Correct: <strong>{html.escape(r["correct_answer"])}</strong><br><span>{html.escape(r["explanation"])}</span></div>',
+                    unsafe_allow_html=True,
+                )
+
+
+def _style_plotly_fig(fig: Any) -> Any:
+    """Apply consistent high-contrast light ivory/navy typography to Plotly charts."""
+    fig.update_layout(
+        paper_bgcolor="#FFFFFF",
+        plot_bgcolor="#FAF8F3",
+        font=dict(family="Inter, Segoe UI, sans-serif", color="#17243A", size=13),
+        title_font=dict(family="Playfair Display, Georgia, serif", color="#0B162C", size=18),
+        margin=dict(l=40, r=24, t=56, b=40),
+        hoverlabel=dict(bgcolor="#0B162C", font_color="#FAF8F3", bordercolor="#C59B38"),
+        legend=dict(font=dict(color="#17243A"), bgcolor="rgba(255,255,255,0.9)"),
+    )
+    fig.update_xaxes(
+        title_font=dict(color="#17243A", size=13),
+        tickfont=dict(color="#17243A", size=12),
+        gridcolor="#E8E2D5",
+        linecolor="#CBD5E1",
+        zerolinecolor="#CBD5E1",
+    )
+    fig.update_yaxes(
+        title_font=dict(color="#17243A", size=13),
+        tickfont=dict(color="#17243A", size=12),
+        gridcolor="#E8E2D5",
+        linecolor="#CBD5E1",
+        zerolinecolor="#CBD5E1",
+    )
+    return fig
 
 
 def render_analytics_page(db: LocalKnowledgeDB) -> None:
@@ -665,28 +770,69 @@ def render_analytics_page(db: LocalKnowledgeDB) -> None:
     counts = db.get_counts()
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Completed Lessons", stats["total_completed"])
-    c2.metric("Current Streak", f"{stats['learning_streak']} days")
-    c3.metric("Saved Bookmarks", counts.get("Bookmarks", 0))
-    c4.metric("Daily Editions", counts.get("Daily_Learning", 0))
+    kpis = [
+        ("Completed Lessons", str(stats["total_completed"]), "Marked finished"),
+        ("Current Streak", f"{stats['learning_streak']} days", "Consecutive study days"),
+        ("Saved Bookmarks", str(counts.get("Bookmarks", 0)), "High-value highlights"),
+        ("Daily Editions", str(counts.get("Daily_Learning", 0)), "Total editions generated"),
+    ]
+    for col, (label, val, desc) in zip((c1, c2, c3, c4), kpis):
+        col.markdown(
+            f"""
+            <div class="ltl-stat">
+                <div class="ltl-stat-label">{label}</div>
+                <div class="ltl-stat-val">{val}</div>
+                <div class="ltl-meta" style="margin-top:4px;">{desc}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
-    chart_df = pd.DataFrame(
-        [
-            {"Pillar": "Health", "Archived Studies": counts.get("Health_Research", 0)},
-            {"Pillar": "Wealth", "Archived Studies": counts.get("Wealth_Research", 0)},
-            {"Pillar": "Wisdom", "Archived Studies": counts.get("Wisdom_Research", 0)},
-        ]
-    )
-    fig = px.bar(
-        chart_df,
-        x="Pillar",
-        y="Archived Studies",
-        color="Pillar",
-        color_discrete_map={"Health": "#1F7A5C", "Wealth": "#1D4ED8", "Wisdom": "#6D28D9"},
-        title="Knowledge Archive by Pillar",
-    )
-    fig.update_layout(plot_bgcolor="#FFFFFF", paper_bgcolor="#FFFFFF", showlegend=False)
-    st.plotly_chart(fig, use_container_width=True)
+    st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
+    col_left, col_right = st.columns(2)
+
+    with col_left:
+        chart_df = pd.DataFrame(
+            [
+                {"Pillar": "Health", "Archived Studies": counts.get("Health_Research", 0)},
+                {"Pillar": "Wealth", "Archived Studies": counts.get("Wealth_Research", 0)},
+                {"Pillar": "Wisdom", "Archived Studies": counts.get("Wisdom_Research", 0)},
+            ]
+        )
+        fig = px.bar(
+            chart_df,
+            x="Pillar",
+            y="Archived Studies",
+            color="Pillar",
+            text="Archived Studies",
+            color_discrete_map={"Health": "#1F7A5C", "Wealth": "#1D4ED8", "Wisdom": "#6D28D9"},
+            title="Knowledge Archive by Pillar",
+        )
+        fig.update_traces(textposition="outside", textfont=dict(color="#0B162C", size=13))
+        fig.update_layout(showlegend=False)
+        st.plotly_chart(_style_plotly_fig(fig), use_container_width=True)
+
+    with col_right:
+        progress_rows = db.get_lesson_progress(limit=200)
+        comp_by_pillar = {"Health": 0, "Wealth": 0, "Wisdom": 0}
+        for r in progress_rows:
+            if r.get("completed") == "TRUE" and r.get("pillar") in comp_by_pillar:
+                comp_by_pillar[r["pillar"]] += 1
+        prog_df = pd.DataFrame(
+            [{"Pillar": k, "Completed Lessons": v} for k, v in comp_by_pillar.items()]
+        )
+        pfig = px.bar(
+            prog_df,
+            x="Pillar",
+            y="Completed Lessons",
+            color="Pillar",
+            text="Completed Lessons",
+            color_discrete_map={"Health": "#1F7A5C", "Wealth": "#1D4ED8", "Wisdom": "#6D28D9"},
+            title="Completed Lessons by Pillar",
+        )
+        pfig.update_traces(textposition="outside", textfont=dict(color="#0B162C", size=13))
+        pfig.update_layout(showlegend=False)
+        st.plotly_chart(_style_plotly_fig(pfig), use_container_width=True)
 
     quiz_rows = db.get_tab_rows("Quiz_Results", limit=200)
     if quiz_rows:
@@ -694,9 +840,21 @@ def render_analytics_page(db: LocalKnowledgeDB) -> None:
         qdf["correct_num"] = qdf["is_correct"].str.upper().eq("TRUE").astype(int)
         acc = qdf.groupby("pillar")["correct_num"].mean().reset_index()
         acc["Accuracy (%)"] = (acc["correct_num"] * 100).round(1)
-        qfig = px.bar(acc, x="pillar", y="Accuracy (%)", title="Quiz Accuracy by Pillar")
-        qfig.update_layout(plot_bgcolor="#FFFFFF", paper_bgcolor="#FFFFFF")
-        st.plotly_chart(qfig, use_container_width=True)
+        qfig = px.bar(
+            acc,
+            x="pillar",
+            y="Accuracy (%)",
+            color="pillar",
+            text="Accuracy (%)",
+            labels={"pillar": "Pillar"},
+            color_discrete_map={"Health": "#1F7A5C", "Wealth": "#1D4ED8", "Wisdom": "#6D28D9"},
+            title="Quiz Accuracy by Pillar",
+        )
+        qfig.update_traces(textposition="outside", textfont=dict(color="#0B162C", size=13))
+        qfig.update_layout(showlegend=False)
+        st.plotly_chart(_style_plotly_fig(qfig), use_container_width=True)
+    else:
+        st.info("Complete a Weekly Knowledge Quiz to unlock pillar accuracy analytics.")
 
 
 def render_research_sources_page(db: LocalKnowledgeDB) -> None:

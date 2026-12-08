@@ -26,11 +26,10 @@ logs/
 .DS_Store
 Thumbs.db
 
-# IDE & Temporary Files
+automation/
+NEXT_STEPS.md
+.streamlit/secrets.toml
 .antigravity/
 .agent/
 .vscode/
 project_structure.txt
-NEXT_STEPS.md
-
-automation/
