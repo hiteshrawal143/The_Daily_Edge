@@ -48,5 +48,3 @@ d:\LifeTimeLibrary\.venv\Scripts\python.exe d:\LifeTimeLibrary\scripts\test_emai
 # Run automated test suite
 d:\LifeTimeLibrary\.venv\Scripts\python.exe -m pytest d:\LifeTimeLibrary\tests\test_pipeline.py -v
 ```
-
-See [NEXT_STEPS.md](NEXT_STEPS.md) to authorize Google Sheets, Google Docs/PDF export, Gmail delivery, and daily scheduling.
